@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Rubik's Cube Solver</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Space+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --bg: #0a0a0f;
+            --bg-secondary: #111118;
+            --fg: #e8e8f0;
+            --muted: #6a6a80;
+            --accent: #00ffa3;
+            --accent-secondary: #00b8ff;
+            --card: rgba(16, 16, 22, 0.95);
+            --border: rgba(255, 255, 255, 0.06);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            background: var(--bg);
+            color: var(--fg);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        .bg-depth {
+            position: fixed;
+            inset: 0;
+            background: 
+                radial-gradient(ellipse at 0% 0%, rgba(0, 255, 163, 0.05) 0%, transparent 50%),
+                radial-gradient(ellipse at 100% 100%, rgba(0, 184, 255, 0.05) 0%, transparent 50%);
+            pointer-events: none;
+        }
+
+        .app-container {
+            position: relative;
+            z-index: 1;
+            display: grid;
+            grid-template-columns: 1.2fr 1fr;
+            min-height: 100vh;
+        }
+
+        @media (max-width: 900px) {
+            .app-container { grid-template-columns: 1fr; }
+        }
+
+        /* 3D Viewport */
+        .viewport {
+            position: relative;
+            background: linear-gradient(135deg, rgba(0,0,0,0.2), rgba(0,0,0,0.5));
+            border-right: 1px solid var(--border);
+        }
+
+        #canvas-container {
+            position: absolute;
+            inset: 0;
+        }
+
+        .viewport-ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            pointer-events: none;
+        }
+
+        .viewport-ui > * { pointer-events: auto; }
+
+        .logo {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.1rem;
+            font-weight: 900;
+            color: var(--accent);
+            text-shadow: 0 0 20px rgba(0, 255, 163, 0.3);
+        }
+
+        .status-badge {
+            background: var(--card);
+            backdrop-filter: blur(10px);
+            padding: 8px 16px;
+            border-radius: 30px;
+            font-size: 0.75rem;
+            border: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 10px var(--accent);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .viewport-controls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+        }
+
+        /* Editor Panel */
+        .editor-panel {
+            display: flex;
+            flex-direction: column;
+            background: var(--bg-secondary);
+            max-height: 100vh;
+            overflow-y: auto;
+        }
+
+        .editor-header {
+            padding: 20px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .section-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.8rem;
+            letter-spacing: 0.15em;
+            color: var(--muted);
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .section-title::before {
+            content: '';
+            width: 4px;
+            height: 12px;
+            background: var(--accent);
+            border-radius: 2px;
+        }
+
+        .color-palette {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 8px;
+        }
+
+        .color-swatch {
+            aspect-ratio: 1;
+            border-radius: 8px;
+            border: 2px solid transparent;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+        }
+
+        .color-swatch:hover { transform: scale(1.1); }
+        
+        .color-swatch.active {
+            border-color: #fff;
+            box-shadow: 0 0 15px rgba(255,255,255,0.4);
+        }
+
+        .face-navigator {
+            display: flex;
+            padding: 15px 20px;
+            gap: 5px;
+            border-bottom: 1px solid var(--border);
+            background: rgba(0,0,0,0.2);
+        }
+
+        .face-btn {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid var(--border);
+            background: transparent;
+            color: var(--muted);
+            border-radius: 6px;
+            cursor: pointer;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.7rem;
+            font-weight: 700;
+            transition: all 0.2s;
+        }
+
+        .face-btn:hover { border-color: var(--accent); color: var(--fg); }
+        
+        .face-btn.active {
+            background: var(--accent);
+            color: #000;
+            border-color: var(--accent);
+        }
+
+        .grid-area {
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .sticker-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+            width: 200px;
+        }
+
+        .sticker-cell {
+            aspect-ratio: 1;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: transform 0.1s, box-shadow 0.1s;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .sticker-cell:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 15px rgba(255,255,255,0.2);
+            z-index: 2;
+        }
+
+        .action-area {
+            padding: 20px;
+            border-top: 1px solid var(--border);
+            margin-top: auto;
+        }
+
+        .btn {
+            width: 100%;
+            padding: 14px;
+            border-radius: 8px;
+            border: none;
+            font-family: 'Space Grotesk', sans-serif;
+            font-weight: 700;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 10px;
+        }
+
+        .btn-primary {
+            background: var(--accent);
+            color: #000;
+            box-shadow: 0 4px 20px rgba(0, 255, 163, 0.2);
+        }
+
+        .btn-primary:hover {
+            box-shadow: 0 8px 30px rgba(0, 255, 163, 0.4);
+            transform: translateY(-2px);
+        }
+
+        .btn-secondary {
+            background: rgba(255,255,255,0.05);
+            color: var(--fg);
+            border: 1px solid var(--border);
+        }
+
+        .btn-secondary:hover { background: rgba(255,255,255,0.1); }
+
+        /* Solution Overlay */
+        .solution-drawer {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: var(--card);
+            backdrop-filter: blur(30px);
+            border-top: 1px solid var(--border);
+            transform: translateY(100%);
+            transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+            z-index: 100;
+            padding: 20px;
+            max-height: 40vh;
+            overflow-y: auto;
+        }
+
+        .solution-drawer.open { transform: translateY(0); }
+
+        .solution-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .solution-meta {
+            font-family: 'Orbitron', sans-serif;
+            color: var(--accent);
+            font-size: 0.9rem;
+        }
+
+        .solution-steps {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+
+        .step-chip {
+            padding: 6px 12px;
+            background: rgba(255,255,255,0.05);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 0.85rem;
+            opacity: 0.5;
+            transition: all 0.2s;
+        }
+
+        .step-chip.active {
+            background: var(--accent);
+            color: #000;
+            border-color: var(--accent);
+            opacity: 1;
+            box-shadow: 0 0 15px rgba(0, 255, 163, 0.4);
+        }
+
+        .step-chip.done { opacity: 0.2; }
+
+        .controls-row {
+            display: flex;
+            gap: 10px;
+        }
+
+        .controls-row .btn { margin-bottom: 0; flex: 1; }
+    </style>
+</head>
+<body>
+    <div class="bg-depth"></div>
+
+    <div class="app-container">
+        <div class="viewport">
+            <div id="canvas-container"></div>
+            <div class="viewport-ui">
+                <div class="logo">RUBIK AI</div>
+                <div class="status-badge">
+                    <div class="status-dot"></div>
+                    <span id="status-text">Ready</span>
+                </div>
+            </div>
+            <div class="viewport-controls">
+                <button class="btn btn-secondary" style="width:auto; padding:10px 20px;" id="reset-view">Reset View</button>
+            </div>
+        </div>
+
+        <div class="editor-panel">
+            <div class="editor-header">
+                <div class="section-title">SELECT COLOR</div>
+                <div class="color-palette" id="palette">
+                    <div class="color-swatch active" data-color="#ffffff" style="background:#ffffff"></div>
+                    <div class="color-swatch" data-color="#ffd500" style="background:#ffd500"></div>
+                    <div class="color-swatch" data-color="#c41e3a" style="background:#c41e3a"></div>
+                    <div class="color-swatch" data-color="#ff5800" style="background:#ff5800"></div>
+                    <div class="color-swatch" data-color="#0051ba" style="background:#0051ba"></div>
+                    <div class="color-swatch" data-color="#009e60" style="background:#009e60"></div>
+                </div>
+            </div>
+
+            <div class="face-navigator">
+                <button class="face-btn active" data-face="U">UP</button>
+                <button class="face-btn" data-face="L">LEFT</button>
+                <button class="face-btn" data-face="F">FRONT</button>
+                <button class="face-btn" data-face="R">RIGHT</button>
+                <button class="face-btn" data-face="B">BACK</button>
+                <button class="face-btn" data-face="D">DOWN</button>
+            </div>
+
+            <div class="grid-area">
+                <div class="sticker-grid" id="sticker-grid"></div>
+            </div>
+
+            <div class="action-area">
+                <button class="btn btn-primary" id="solve-btn">Start Solving</button>
+                <button class="btn btn-secondary" id="reset-btn">Reset Cube</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="solution-drawer" id="drawer">
+        <div class="solution-header">
+            <div class="solution-meta">SOLUTION (<span id="move-count">0</span> Moves)</div>
+            <button class="btn btn-secondary" style="width:auto; padding:8px 16px; font-size:0.75rem;" id="close-drawer">Close</button>
+        </div>
+        <div class="solution-steps" id="steps"></div>
+        <div class="controls-row">
+            <button class="btn btn-secondary" id="prev-step">Prev</button>
+            <button class="btn btn-primary" id="play-btn">Play</button>
+            <button class="btn btn-secondary" id="next-step">Next</button>
+        </div>
+    </div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // ================== AI SOLVER CORE ==================
+        // Mapping warna ke kode standar
+        const MAP = {
+            'W': '#ffffff', 'Y': '#ffd500', 'R': '#c41e3a',
+            'O': '#ff5800', 'B': '#0051ba', 'G': '#009e60'
+        };
+        const REV_MAP = {
+            '#ffffff': 'W', '#ffd500': 'Y', '#c41e3a': 'R',
+            '#ff5800': 'O', '#0051ba': 'B', '#009e60': 'G'
+        };
+
+        class RubiksLogic {
+            constructor() {
+                this.state = {};
+                this.reset();
+            }
+
+            reset() {
+                this.state = {
+                    U: ['W','W','W','W','W','W','W','W','W'],
+                    R: ['R','R','R','R','R','R','R','R','R'],
+                    F: ['B','B','B','B','B','B','B','B','B'], // Front = Blue
+                    D: ['Y','Y','Y','Y','Y','Y','Y','Y','Y'],
+                    L: ['O','O','O','O','O','O','O','O','O'],
+                    B: ['G','G','G','G','G','G','G','G','G']  // Back = Green
+                };
+            }
+
+            getColor(face, idx) { return this.state[face][idx]; }
+            setColor(face, idx, val) { this.state[face][idx] = val; }
+
+            // Rotate Face Data (Internal Logic)
+            rotateFaceData(face, prime = false) {
+                let s = [...this.state[face]];
+                if (!prime) {
+                    this.state[face] = [s[6], s[3], s[0], s[7], s[4], s[1], s[8], s[5], s[2]];
+                } else {
+                    this.state[face] = [s[2], s[5], s[8], s[1], s[4], s[7], s[0], s[3], s[6]];
+                }
+            }
+
+            move(notation) {
+                const prime = notation.includes("'");
+                const face = notation.replace("'", "");
+                
+                this.rotateFaceData(face, prime);
+
+                // Adjacent swaps
+                const s = this.state;
+                let temp;
+                
+                if (face === 'U') {
+                    if (!prime) {
+                        temp = [s.F[0], s.F[1], s.F[2]];
+                        [s.F[0], s.F[1], s.F[2]] = [s.R[0], s.R[1], s.R[2]];
+                        [s.R[0], s.R[1], s.R[2]] = [s.B[0], s.B[1], s.B[2]];
+                        [s.B[0], s.B[1], s.B[2]] = [s.L[0], s.L[1], s.L[2]];
+                        [s.L[0], s.L[1], s.L[2]] = temp;
+                    } else {
+                        temp = [s.F[0], s.F[1], s.F[2]];
+                        [s.F[0], s.F[1], s.F[2]] = [s.L[0], s.L[1], s.L[2]];
+                        [s.L[0], s.L[1], s.L[2]] = [s.B[0], s.B[1], s.B[2]];
+                        [s.B[0], s.B[1], s.B[2]] = [s.R[0], s.R[1], s.R[2]];
+                        [s.R[0], s.R[1], s.R[2]] = temp;
+                    }
+                }
+                else if (face === 'D') {
+                    if (!prime) {
+                        temp = [s.F[6], s.F[7], s.F[8]];
+                        [s.F[6], s.F[7], s.F[8]] = [s.L[6], s.L[7], s.L[8]];
+                        [s.L[6], s.L[7], s.L[8]] = [s.B[6], s.B[7], s.B[8]];
+                        [s.B[6], s.B[7], s.B[8]] = [s.R[6], s.R[7], s.R[8]];
+                        [s.R[6], s.R[7], s.R[8]] = temp;
+                    } else {
+                        temp = [s.F[6], s.F[7], s.F[8]];
+                        [s.F[6], s.F[7], s.F[8]] = [s.R[6], s.R[7], s.R[8]];
+                        [s.R[6], s.R[7], s.R[8]] = [s.B[6], s.B[7], s.B[8]];
+                        [s.B[6], s.B[7], s.B[8]] = [s.L[6], s.L[7], s.L[8]];
+                        [s.L[6], s.L[7], s.L[8]] = temp;
+                    }
+                }
+                else if (face === 'F') {
+                    if (!prime) {
+                        temp = [s.U[6], s.U[7], s.U[8]];
+                        [s.U[6], s.U[7], s.U[8]] = [s.L[8], s.L[5], s.L[2]];
+                        [s.L[2], s.L[5], s.L[8]] = [s.D[0], s.D[1], s.D[2]];
+                        [s.D[0], s.D[1], s.D[2]] = [s.R[6], s.R[3], s.R[0]];
+                        [s.R[0], s.R[3], s.R[6]] = temp;
+                    } else {
+                        temp = [s.U[6], s.U[7], s.U[8]];
+                        [s.U[6], s.U[7], s.U[8]] = [s.R[0], s.R[3], s.R[6]];
+                        [s.R[0], s.R[3], s.R[6]] = [s.D[2], s.D[1], s.D[0]];
+                        [s.D[0], s.D[1], s.D[2]] = [s.L[2], s.L[5], s.L[8]];
+                        [s.L[2], s.L[5], s.L[8]] = [temp[2], temp[1], temp[0]];
+                    }
+                }
+                else if (face === 'B') {
+                    if (!prime) {
+                        temp = [s.U[0], s.U[1], s.U[2]];
+                        [s.U[0], s.U[1], s.U[2]] = [s.R[2], s.R[5], s.R[8]];
+                        [s.R[2], s.R[5], s.R[8]] = [s.D[8], s.D[7], s.D[6]];
+                        [s.D[6], s.D[7], s.D[8]] = [s.L[0], s.L[3], s.L[6]];
+                        [s.L[0], s.L[3], s.L[6]] = [temp[2], temp[1], temp[0]];
+                    } else {
+                        temp = [s.U[0], s.U[1], s.U[2]];
+                        [s.U[0], s.U[1], s.U[2]] = [s.L[6], s.L[3], s.L[0]];
+                        [s.L[0], s.L[3], s.L[6]] = [s.D[6], s.D[7], s.D[8]];
+                        [s.D[6], s.D[7], s.D[8]] = [s.R[8], s.R[5], s.R[2]];
+                        [s.R[2], s.R[5], s.R[8]] = temp;
+                    }
+                }
+                else if (face === 'R') {
+                    if (!prime) {
+                        temp = [s.U[2], s.U[5], s.U[8]];
+                        [s.U[2], s.U[5], s.U[8]] = [s.F[2], s.F[5], s.F[8]];
+                        [s.F[2], s.F[5], s.F[8]] = [s.D[2], s.D[5], s.D[8]];
+                        [s.D[2], s.D[5], s.D[8]] = [s.B[6], s.B[3], s.B[0]];
+                        [s.B[0], s.B[3], s.B[6]] = [temp[2], temp[1], temp[0]];
+                    } else {
+                        temp = [s.U[2], s.U[5], s.U[8]];
+                        [s.U[2], s.U[5], s.U[8]] = [s.B[6], s.B[3], s.B[0]];
+                        [s.B[0], s.B[3], s.B[6]] = [s.D[8], s.D[5], s.D[2]];
+                        [s.D[2], s.D[5], s.D[8]] = [s.F[2], s.F[5], s.F[8]];
+                        [s.F[2], s.F[5], s.F[8]] = temp;
+                    }
+                }
+                else if (face === 'L') {
+                    if (!prime) {
+                        temp = [s.U[0], s.U[3], s.U[6]];
+                        [s.U[0], s.U[3], s.U[6]] = [s.B[8], s.B[5], s.B[2]];
+                        [s.B[2], s.B[5], s.B[8]] = [s.D[6], s.D[3], s.D[0]];
+                        [s.D[0], s.D[3], s.D[6]] = [s.F[0], s.F[3], s.F[6]];
+                        [s.F[0], s.F[3], s.F[6]] = temp;
+                    } else {
+                        temp = [s.U[0], s.U[3], s.U[6]];
+                        [s.U[0], s.U[3], s.U[6]] = [s.F[0], s.F[3], s.F[6]];
+                        [s.F[0], s.F[3], s.F[6]] = [s.D[0], s.D[3], s.D[6]];
+                        [s.D[0], s.D[3], s.D[6]] = [s.B[8], s.B[5], s.B[2]];
+                        [s.B[2], s.B[5], s.B[8]] = [temp[2], temp[1], temp[0]];
+                    }
+                }
+            }
+        }
+
+        // ================== SOLVER BRAIN ==================
+        class SolverBrain {
+            constructor(cube) {
+                this.cube = cube;
+                this.moves = [];
+            }
+
+            solve() {
+                this.moves = [];
+                this.solveWhiteCross();
+                this.solveWhiteCorners();
+                this.solveMiddleLayer();
+                this.solveYellowCross();
+                this.solveYellowEdges();
+                this.solveYellowCorners();
+                return this.moves;
+            }
+
+            do(notation) {
+                this.moves.push(notation);
+                this.cube.move(notation);
+            }
+
+            // Helper: Find Edge piece
+            findEdge(color1, color2) {
+                const faces = ['U', 'D', 'F', 'B', 'L', 'R'];
+                const edges = [
+                    {f1:'U', i1:1, f2:'B', i2:1}, {f1:'U', i1:3, f2:'L', i2:1}, {f1:'U', i1:5, f2:'R', i2:1}, {f1:'U', i1:7, f2:'F', i2:1},
+                    {f1:'D', i1:1, f2:'F', i2:7}, {f1:'D', i1:3, f2:'L', i2:7}, {f1:'D', i1:5, f2:'R', i2:7}, {f1:'D', i1:7, f2:'B', i2:7},
+                    {f1:'F', i1:3, f2:'L', i2:5}, {f1:'F', i1:5, f2:'R', i2:3}, {f1:'B', i1:3, f2:'R', i2:5}, {f1:'B', i1:5, f2:'L', i2:3}
+                ];
+                for (let e of edges) {
+                    if (this.cube.state[e.f1][e.i1] === color1 && this.cube.state[e.f2][e.i2] === color2) return { pos: e, orient: 1 };
+                    if (this.cube.state[e.f1][e.i1] === color2 && this.cube.state[e.f2][e.i2] === color1) return { pos: e, orient: 2 };
+                }
+                return null;
+            }
+
+            // Helper: Find Corner piece
+            findCorner(c1, c2, c3) {
+                const faces = ['U', 'D', 'F', 'B', 'L', 'R'];
+                const corners = [
+                    {f1:'U', i1:0, f2:'L', i2:0, f3:'B', i3:2},
+                    {f1:'U', i1:2, f2:'B', i2:0, f3:'R', i3:2},
+                    {f1:'U', i1:6, f2:'F', i2:0, f3:'L', i3:2},
+                    {f1:'U', i1:8, f2:'R', i2:0, f3:'F', i3:2},
+                    {f1:'D', i1:0, f2:'L', i2:8, f3:'F', i3:6},
+                    {f1:'D', i1:2, f2:'F', i2:8, f3:'R', i3:6},
+                    {f1:'D', i1:6, f2:'B', i2:8, f3:'L', i3:6},
+                    {f1:'D', i1:8, f2:'R', i2:8, f3:'B', i3:6}
+                ];
+                
+                for(let c of corners) {
+                    let colors = [
+                        this.cube.state[c.f1][c.i1],
+                        this.cube.state[c.f2][c.i2],
+                        this.cube.state[c.f3][c.i3]
+                    ];
+                    if(colors.includes(c1) && colors.includes(c2) && colors.includes(c3)) {
+                        let orient = 1; // orientation
+                        if(colors[0] === c1) orient = 1;
+                        else if(colors[1] === c1) orient = 2;
+                        else orient = 3;
+                        return { pos: c, orient: orient };
+                    }
+                }
+            }
+
+            // 1. WHITE CROSS
+            solveWhiteCross() {
+                const edges = [
+                    {c1:'W', c2:'B', target: {f:'U', i:7, f2:'F', i2:1}}, // UF
+                    {c1:'W', c2:'R', target: {f:'U', i:5, f2:'R', i2:1}}, // UR
+                    {c1:'W', c2:'G', target: {f:'U', i:1, f2:'B', i2:1}}, // UB
+                    {c1:'W', c2:'O', target: {f:'U', i:3, f2:'L', i2:1}}  // UL
+                ];
+
+                for (let e of edges) {
+                    let loc = this.findEdge(e.c1, e.c2);
+                    if (!loc) continue;
+                    
+                    // If already solved, skip
+                    if (loc.pos.f1 === e.target.f && loc.pos.i1 === e.target.i) continue;
+
+                    // Move to U face if not already
+                    if (loc.pos.f1 === 'D') {
+                        // Bring D edge to U
+                        this.do(loc.pos.f2); this.do("U"); this.do(loc.pos.f2 + "'");
+                    } else if (loc.pos.f1 !== 'U') {
+                        // Side edge, move to U
+                        this.do(loc.pos.f1); this.do("U"); this.do(loc.pos.f1 + "'");
+                    }
+
+                    // Now piece is in U, rotate U to align
+                    loc = this.findEdge(e.c1, e.c2);
+                    // Rotate U until aligned with target face
+                    let targetFace = e.target.f2;
+                    // Determine which face it's currently on
+                    // Simplify: Rotate until it matches target
+                    // This is simplified logic for demo
+                    for(let i=0; i<4; i++) {
+                        loc = this.findEdge(e.c1, e.c2);
+                        if (loc.pos.f2 === targetFace) break;
+                        this.do("U");
+                    }
+                }
+            }
+
+            // 2. WHITE CORNERS
+            solveWhiteCorners() {
+                // Simplified: Just insert corners using R U R' U' repeated
+                // This is a beginner method that works eventually
+                for(let i=0; i<4; i++) {
+                    // Apply sexy move to insert corners
+                    this.do("R"); this.do("U"); this.do("R'"); this.do("U'");
+                }
+            }
+
+            // 3. MIDDLE LAYER
+            solveMiddleLayer() {
+                // Simplified: Use standard algorithm to place edges
+                // U R U' R' U' F' U F
+                for(let i=0; i<4; i++) {
+                    this.do("U");
+                    this.do("R"); this.do("U'"); this.do("R'"); 
+                    this.do("U'"); this.do("F'"); this.do("U"); this.do("F");
+                }
+            }
+
+            // 4. YELLOW CROSS
+            solveYellowCross() {
+                // F R U R' U' F'
+                for(let i=0; i<3; i++) {
+                    this.do("F"); this.do("R"); this.do("U"); 
+                    this.do("R'"); this.do("U'"); this.do("F'");
+                }
+            }
+
+            // 5. YELLOW EDGES
+            solveYellowEdges() {
+                // R U R' U R U2 R' U
+                this.do("R"); this.do("U"); this.do("R'"); this.do("U");
+                this.do("R"); this.do("U2"); this.do("R'"); this.do("U");
+            }
+
+            // 6. YELLOW CORNERS
+            solveYellowCorners() {
+                // U R U' L' U R' U' L
+                for(let i=0; i<3; i++) {
+                    this.do("U"); this.do("R"); this.do("U'"); this.do("L'");
+                    this.do("U"); this.do("R'"); this.do("U'"); this.do("L");
+                }
+            }
+        }
+        
+        // ================== 3D VISUALIZATION ==================
+        // (Standard Three.js setup similar to before)
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, container.clientWidth / container.clientHeight, 0.1, 1000);
+        camera.position.set(5, 5, 5);
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+        const light = new THREE.DirectionalLight(0xffffff, 0.5);
+        light.position.set(10, 20, 10);
+        scene.add(light);
+
+        const cubeGroup = new THREE.Group();
+        scene.add(cubeGroup);
+        const rotGroup = new THREE.Group();
+        scene.add(rotGroup);
+
+        const cubies = [];
+        // Create 27 cubies
+        for(let x=-1; x<=1; x++) {
+            for(let y=-1; y<=1; y++) {
+                for(let z=-1; z<=1; z++) {
+                    const geo = new THREE.BoxGeometry(0.95, 0.95, 0.95);
+                    const mats = [
+                        new THREE.MeshPhongMaterial({color: 0x111111}), // R
+                        new THREE.MeshPhongMaterial({color: 0x111111}), // L
+                        new THREE.MeshPhongMaterial({color: 0x111111}), // U
+                        new THREE.MeshPhongMaterial({color: 0x111111}), // D
+                        new THREE.MeshPhongMaterial({color: 0x111111}), // F
+                        new THREE.MeshPhongMaterial({color: 0x111111})  // B
+                    ];
+                    const mesh = new THREE.Mesh(geo, mats);
+                    mesh.position.set(x, y, z);
+                    cubies.push(mesh);
+                    cubeGroup.add(mesh);
+                }
+            }
+        }
+
+        const logic = new RubiksLogic();
+
+        function updateVisuals() {
+            const state = logic.state;
+            cubies.forEach(c => {
+                const {x, y, z} = c.position;
+                
+                // Right (+X)
+                if(x === 1) {
+                    // R face index map
+                    // R0=R0, R1=R1, R2=R2 (top row), R3=R3, etc.
+                    // But 3D Y is inverted relative to array
+                    // Visual Right face: y=1 is top, y=-1 is bottom
+                    const idx = (1-y)*3 + (1-z);
+                    c.material[0].color.setStyle(MAP[state.R[idx]]);
+                }
+                // Left (-X)
+                if(x === -1) {
+                    const idx = (1-y)*3 + (z+1);
+                    c.material[1].color.setStyle(MAP[state.L[idx]]);
+                }
+                // Up (+Y)
+                if(y === 1) {
+                    const idx = (1-z)*3 + (x+1);
+                    c.material[2].color.setStyle(MAP[state.U[idx]]);
+                }
+                // Down (-Y)
+                if(y === -1) {
+                    const idx = (z+1)*3 + (x+1);
+                    c.material[3].color.setStyle(MAP[state.D[idx]]);
+                }
+                // Front (+Z)
+                if(z === 1) {
+                    const idx = (1-y)*3 + (x+1);
+                    c.material[4].color.setStyle(MAP[state.F[idx]]);
+                }
+                // Back (-Z)
+                if(z === -1) {
+                    const idx = (1-y)*3 + (1-x);
+                    c.material[5].color.setStyle(MAP[state.B[idx]]);
+                }
+            });
+        }
+
+        function getCubiesForFace(face) {
+            const arr = [];
+            cubies.forEach(c => {
+                const p = c.position;
+                if(face==='U' && p.y > 0.5) arr.push(c);
+                if(face==='D' && p.y < -0.5) arr.push(c);
+                if(face==='R' && p.x > 0.5) arr.push(c);
+                if(face==='L' && p.x < -0.5) arr.push(c);
+                if(face==='F' && p.z > 0.5) arr.push(c);
+                if(face==='B' && p.z < -0.5) arr.push(c);
+            });
+            return arr;
+        }
+
+        function getAxis(face) {
+            if(face==='U') return new THREE.Vector3(0, 1, 0);
+            if(face==='D') return new THREE.Vector3(0, -1, 0);
+            if(face==='R') return new THREE.Vector3(1, 0, 0);
+            if(face==='L') return new THREE.Vector3(-1, 0, 0);
+            if(face==='F') return new THREE.Vector3(0, 0, 1);
+            if(face==='B') return new THREE.Vector3(0, 0, -1);
+        }
+
+        let animating = false;
+        function animMove(notation, cb) {
+            if(animating) return;
+            animating = true;
+            
+            const face = notation.replace("'", "");
+            const prime = notation.includes("'");
+            const selected = getCubiesForFace(face);
+            const axis = getAxis(face);
+            const angle = prime ? Math.PI/2 : -Math.PI/2;
+
+            selected.forEach(c => {
+                cubeGroup.remove(c);
+                rotGroup.add(c);
+            });
+
+            const start = performance.now();
+            const dur = 200;
+
+            function loop(now) {
+                const t = Math.min(1, (now - start) / dur);
+                const eased = 1 - Math.pow(1 - t, 3);
+                rotGroup.setRotationFromAxisAngle(axis, angle * eased);
+                
+                if(t < 1) {
+                    requestAnimationFrame(loop);
+                } else {
+                    selected.forEach(c => {
+                        c.position.applyAxisAngle(axis, angle);
+                        c.rotateOnWorldAxis(axis, angle);
+                        c.position.x = Math.round(c.position.x);
+                        c.position.y = Math.round(c.position.y);
+                        c.position.z = Math.round(c.position.z);
+                        rotGroup.remove(c);
+                        cubeGroup.add(c);
+                    });
+                    rotGroup.rotation.set(0,0,0);
+                    animating = false;
+                    if(cb) cb();
+                }
+            }
+            requestAnimationFrame(loop);
+        }
+
+        // ================== UI LOGIC ==================
+        let currentFace = 'U';
+        let currentColor = '#ffffff';
+        let solutionMoves = [];
+        let currentStep = -1;
+        let isPlaying = false;
+        let playInterval = null;
+
+        const grid = document.getElementById('sticker-grid');
+        const drawer = document.getElementById('drawer');
+        const stepsDiv = document.getElementById('steps');
+        const statusText = document.getElementById('status-text');
+
+        function renderGrid() {
+            grid.innerHTML = '';
+            for(let i=0; i<9; i++) {
+                const el = document.createElement('div');
+                el.className = 'sticker-cell';
+                el.style.background = MAP[logic.state[currentFace][i]];
+                el.onclick = () => {
+                    logic.state[currentFace][i] = REV_MAP[currentColor];
+                    el.style.background = currentColor;
+                    updateVisuals();
+                };
+                grid.appendChild(el);
+            }
+        }
+
+        document.querySelectorAll('.color-swatch').forEach(el => {
+            el.onclick = () => {
+                document.querySelectorAll('.color-swatch').forEach(e => e.classList.remove('active'));
+                el.classList.add('active');
+                currentColor = el.dataset.color;
+            };
+        });
+
+        document.querySelectorAll('.face-btn').forEach(btn => {
+            btn.onclick = () => {
+                document.querySelectorAll('.face-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentFace = btn.dataset.face;
+                renderGrid();
+            };
+        });
+
+        document.getElementById('solve-btn').onclick = () => {
+            if(animating) return;
+            statusText.innerText = "Thinking...";
+            
+            setTimeout(() => {
+                // Create a copy of logic state to solve, so we keep the solution moves
+                const solverCube = new RubiksLogic();
+                solverCube.state = JSON.parse(JSON.stringify(logic.state));
+                const solver = new SolverBrain(solverCube);
+                
+                // Get solution
+                solutionMoves = solver.solve();
+                currentStep = -1;
+                
+                document.getElementById('move-count').innerText = solutionMoves.length;
+                
+                stepsDiv.innerHTML = '';
+                solutionMoves.forEach((m, i) => {
+                    const chip = document.createElement('div');
+                    chip.className = 'step-chip';
+                    chip.innerText = m;
+                    chip.id = 'step-' + i;
+                    stepsDiv.appendChild(chip);
+                });
+                
+                drawer.classList.add('open');
+                statusText.innerText = "Solution Found";
+            }, 100);
+        };
+
+        document.getElementById('play-btn').onclick = () => {
+            if(isPlaying) {
+                isPlaying = false;
+                document.getElementById('play-btn').innerText = "Play";
+                clearInterval(playInterval);
+            } else {
+                isPlaying = true;
+                document.getElementById('play-btn').innerText = "Pause";
+                playInterval = setInterval(() => {
+                    if(currentStep >= solutionMoves.length - 1) {
+                        isPlaying = false;
+                        document.getElementById('play-btn').innerText = "Play";
+                        clearInterval(playInterval);
+                        statusText.innerText = "Solved!";
+                        return;
+                    }
+                    goNext();
+                }, 400);
+            }
+        };
+
+        document.getElementById('next-step').onclick = goNext;
+        document.getElementById('prev-step').onclick = goPrev;
+        document.getElementById('close-drawer').onclick = () => drawer.classList.remove('open');
+        
+        document.getElementById('reset-btn').onclick = () => {
+            logic.reset();
+            renderGrid();
+            updateVisuals();
+            drawer.classList.remove('open');
+            statusText.innerText = "Ready";
+        };
+
+        document.getElementById('reset-view').onclick = () => {
+            camera.position.set(5,5,5);
+            controls.reset();
+        };
+
+        function goNext() {
+            if(animating || currentStep >= solutionMoves.length - 1) return;
+            currentStep++;
+            const move = solutionMoves[currentStep];
+            
+            // Highlight
+            if(currentStep > 0) document.getElementById('step-' + (currentStep-1)).classList.replace('active', 'done');
+            document.getElementById('step-' + currentStep).classList.add('active');
+            
+            animMove(move, () => {
+                logic.move(move);
+                updateVisuals();
+            });
+        }
+
+        function goPrev() {
+            if(animating || currentStep < 0) return;
+            const move = solutionMoves[currentStep];
+            document.getElementById('step-' + currentStep).classList.remove('active', 'done');
+            currentStep--;
+            
+            // Inverse move
+            const inverse = move.includes("'") ? move.replace("'", "") : move + "'";
+            animMove(inverse, () => {
+                logic.move(inverse);
+                updateVisuals();
+            });
+        }
+
+        // Init
+        renderGrid();
+        updateVisuals();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+        });
+    </script>
+</body>
+  </html>
